@@ -1,5 +1,7 @@
 # Mesto
 
-A photo gallery with profile editing, likes, and form validation.
+A photo gallery with profile editing and likes backed by the Mesto training API.
 
-Run `npm ci`, then `npm run dev` to open the app. Use `npm test` to check validation and `npm run build` to produce the site in `dist`.
+Copy `.env.example` to `.env.local` and set your group ID and training token. Run `npm ci` and `npm run dev`. Run `npm test` for local checks and `npm run build` to generate `dist`.
+
+Vite embeds `VITE_` values in browser assets. Treat any build made with a real token as containing that token.

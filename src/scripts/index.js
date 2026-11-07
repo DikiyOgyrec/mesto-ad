@@ -1,14 +1,6 @@
-/*
-  Файл index.js является точкой входа в наше приложение
-  и только он должен содержать логику инициализации нашего приложения
-  используя при этом импорты из других файлов
-
-  Из index.js не допускается что то экспортировать
-*/
-
 import { clearValidation, enableValidation } from "./components/validation.js";
-import { initialCards } from "./cards.js";
-import { createCardElement, deleteCard, likeCard } from "./components/card.js";
+import { createApi } from "./components/api.js";
+import { createCardElement } from "./components/card.js";
 import { openModalWindow, closeModalWindow, setCloseModalWindowEventListeners } from "./components/modal.js";
 
 const validationSettings = {
@@ -52,41 +44,91 @@ const handlePreviewPicture = ({ name, link }) => {
   openModalWindow(imageModalWindow);
 };
 
-const handleProfileFormSubmit = (evt) => {
-  evt.preventDefault();
-  profileTitle.textContent = profileTitleInput.value;
-  profileDescription.textContent = profileDescriptionInput.value;
-  closeModalWindow(profileFormModalWindow);
-};
+const status = document.querySelector("#mesto-status");
+const api = createApi({
+  group: import.meta.env.VITE_MESTO_GROUP,
+  token: import.meta.env.VITE_MESTO_TOKEN,
+});
+let user;
 
-const handleAvatarFormSubmit = (evt) => {
-  evt.preventDefault();
-  profileAvatar.style.backgroundImage = `url(${JSON.stringify(avatarInput.value)})`;
-  avatarForm.reset();
-  closeModalWindow(avatarFormModalWindow);
-};
+/** Reports failed requests without exposing credentials. */
+function report(error) {
+  status.textContent = "Не удалось выполнить запрос. Проверьте подключение и настройки API";
+  console.error(error.message);
+}
 
-const handleCardFormSubmit = (evt) => {
-  evt.preventDefault();
-  placesWrap.prepend(
-    createCardElement(
-      {
-        name: cardNameInput.value,
-        link: cardLinkInput.value,
-      },
-      {
-        onPreviewPicture: handlePreviewPicture,
-        onLikeIcon: likeCard,
-        onDeleteCard: deleteCard,
-      }
-    )
-  );
+/** Locks the control while its request is pending. */
+async function perform(button, action, label = button.textContent) {
+  if (button.disabled) return;
+  const caption = button.textContent;
+  button.disabled = true;
+  button.textContent = label;
+  status.textContent = "";
+  try {
+    await action();
+  } catch (error) {
+    report(error);
+  } finally {
+    button.textContent = caption;
+    button.disabled = false;
+  }
+}
 
-  cardForm.reset();
-  closeModalWindow(cardFormModalWindow);
-};
+/** Reflects the saved profile on the page. */
+function renderProfile(profile) {
+  profileTitle.textContent = profile.name;
+  profileDescription.textContent = profile.about;
+  profileAvatar.style.backgroundImage = 'url(' + JSON.stringify(profile.avatar) + ')';
+}
 
-// EventListeners
+/** Creates a card connected to the server actions. */
+function renderCard(data) {
+  return createCardElement(data, {
+    user,
+    onPreviewPicture: handlePreviewPicture,
+    onLikeIcon: (id, liked, button, render) => perform(button, async () => {
+      const card = await api.like(id, liked);
+      render(card.likes);
+    }),
+    onDeleteCard: (id, card, button) => perform(button, async () => {
+      await api.remove(id);
+      card.remove();
+    }),
+  });
+}
+
+/** Submits valid values and closes the form only after success. */
+function submit(event, popup, action) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!user || !form.checkValidity()) return;
+  const button = form.querySelector(validationSettings.submitButtonSelector);
+  perform(button, async () => {
+    await action();
+    form.reset();
+    closeModalWindow(popup);
+  }, "Сохранение...");
+}
+
+/** Saves the profile form. */
+const handleProfileFormSubmit = (event) => submit(event, profileFormModalWindow, async () => {
+  renderProfile(await api.update({
+    name: profileTitleInput.value,
+    about: profileDescriptionInput.value,
+  }));
+});
+
+/** Saves the avatar form. */
+const handleAvatarFormSubmit = (event) => submit(event, avatarFormModalWindow, async () => {
+  renderProfile(await api.avatar(avatarInput.value));
+});
+
+/** Adds a card using the server response. */
+const handleCardFormSubmit = (event) => submit(event, cardFormModalWindow, async () => {
+  const card = await api.add({ name: cardNameInput.value, link: cardLinkInput.value });
+  placesWrap.prepend(renderCard(card));
+});
+
 profileForm.addEventListener("submit", handleProfileFormSubmit);
 cardForm.addEventListener("submit", handleCardFormSubmit);
 avatarForm.addEventListener("submit", handleAvatarFormSubmit);
@@ -110,18 +152,14 @@ openCardFormButton.addEventListener("click", () => {
   openModalWindow(cardFormModalWindow);
 });
 
-// отображение карточек
-initialCards.forEach((data) => {
-  placesWrap.append(
-    createCardElement(data, {
-      onPreviewPicture: handlePreviewPicture,
-      onLikeIcon: likeCard,
-      onDeleteCard: deleteCard,
-    })
-  );
-});
+Promise.all([api.profile(), api.cards()])
+  .then(([profile, cards]) => {
+    user = profile._id;
+    renderProfile(profile);
+    cards.forEach((card) => placesWrap.append(renderCard(card)));
+  })
+  .catch(report);
 
-//настраиваем обработчики закрытия попапов
 const allPopups = document.querySelectorAll(".popup");
 allPopups.forEach((popup) => {
   setCloseModalWindowEventListeners(popup);
