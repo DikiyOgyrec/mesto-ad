@@ -1,5 +1,5 @@
-Стартовый набор для выполнения проектной работы Место
+# Mesto
 
-Для запуска приложения необходимо использовать live-server
-![изображение live-server](image.png)
-Live-server является расширением VSCode
+A photo gallery with profile editing, likes, and form validation.
+
+Run `npm ci`, then `npm run dev` to open the app. Use `npm test` to check validation and `npm run build` to produce the site in `dist`.
